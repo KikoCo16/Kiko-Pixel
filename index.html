@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Pixel Market</title>
+
+<script src="https://www.paypal.com/sdk/js?client-id=ASYXsSkHUCFoGtqdHGJlhF71FNWD8teN3vW0tLGj1BXdlDHCXjBQjkOiaflNT4Y-QNQFfk5IgpRq6U7L&currency=EUR"></script>
+
+<style>
+body {
+  margin: 0;
+  background: #0f172a;
+  color: white;
+  font-family: Arial;
+  text-align: center;
+}
+
+canvas {
+  border: 1px solid #333;
+  margin-top: 10px;
+  width: 95vw;
+  height: 95vw;
+  max-width: 500px;
+  max-height: 500px;
+  touch-action: manipulation;
+}
+
+#panel {
+  margin-top: 10px;
+}
+
+#paypal-button-container {
+  margin-top: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🟪 Pixel Market</h2>
+
+<canvas id="grid"></canvas>
+
+<div id="panel">
+  <p id="selected">Aucun pixel</p>
+  <input type="color" id="colorPicker" value="#ff0000">
+  <div id="paypal-button-container"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js";
+import { getDatabase, ref, set, onValue, get } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBLrI64m7cF8dsCLkW4kmLbFZw1bjEhtio",
+  authDomain: "game-52e10.firebaseapp.com",
+  databaseURL: "https://game-52e10-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "game-52e10"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+
+// adapte taille réelle canvas
+canvas.width = 500;
+canvas.height = 500;
+
+const SIZE = 100;
+const PIXEL_SIZE = canvas.width / SIZE;
+
+let selected = null;
+let pixels = {};
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  for(let x=0;x<SIZE;x++){
+    for(let y=0;y<SIZE;y++){
+      let key = `${x}_${y}`;
+      ctx.fillStyle = pixels[key]?.color || "#111";
+      ctx.fillRect(x*PIXEL_SIZE, y*PIXEL_SIZE, PIXEL_SIZE, PIXEL_SIZE);
+    }
+  }
+}
+
+// support mobile (touch)
+function getPos(e){
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+  return {
+    x: Math.floor((clientX - rect.left) / (rect.width / SIZE)),
+    y: Math.floor((clientY - rect.top) / (rect.height / SIZE))
+  };
+}
+
+function selectPixel(e){
+  const pos = getPos(e);
+  selected = `${pos.x}_${pos.y}`;
+  document.getElementById("selected").innerText = "Pixel: " + selected;
+}
+
+canvas.addEventListener("click", selectPixel);
+canvas.addEventListener("touchstart", selectPixel);
+
+// sync firebase
+onValue(ref(db, "pixels"), (snapshot)=>{
+  pixels = snapshot.val() || {};
+  draw();
+});
+
+// PAYPAL FIX
+paypal.Buttons({
+
+  createOrder: async (data, actions) => {
+    if(!selected){
+      alert("Choisis un pixel !");
+      return;
+    }
+
+    const snap = await get(ref(db, "pixels/" + selected));
+    if(snap.exists()){
+      alert("Déjà pris !");
+      throw new Error("pris");
+    }
+
+    return actions.order.create({
+      purchase_units: [{
+        amount: { value: '1.00' }
+      }]
+    });
+  },
+
+  onApprove: async (data, actions) => {
+    await actions.order.capture();
+
+    const color = document.getElementById("colorPicker").value;
+
+    await set(ref(db, "pixels/" + selected), {
+      color: color
+    });
+
+    alert("Pixel acheté !");
+  },
+
+  onError: (err) => {
+    console.log(err);
+    alert("Erreur PayPal");
+  }
+
+}).render('#paypal-button-container');
+
+draw();
+</script>
+
+</body>
+</html>
